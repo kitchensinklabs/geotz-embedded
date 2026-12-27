@@ -1,0 +1,46 @@
+# CI: compile and run the C regression suite (including GTZ1 tzdata.bin
+# validation) with -Werror and check zoneinfo accuracy on every PR and push.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Build & test (${{ matrix.cc }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Build CLI and run regression tests (-Werror)
+        run: |
+          make CC=${{ matrix.cc }} CFLAGS="-std=c11 -O2 -Wall -Wextra -Werror" all check
+
+      - name: Verify data/tzdata.bin exists and is non-empty
+        run: |
+          test -s data/tzdata.bin
+          head -c 4 data/tzdata.bin | grep -qx 'GTZ1'
+
+      - name: Check accuracy against system IANA tzdata
+        run: |
+          make accuracy YEAR=2027
+
+      - name: Clean leaves no untracked files
+        run: |
+          make clean
+          test -z "$(git status --porcelain)"
